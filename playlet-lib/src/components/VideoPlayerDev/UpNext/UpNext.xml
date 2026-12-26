@@ -1,0 +1,23 @@
+<component name="UpNext" extends="Group">
+    <!-- Rows of videos to choose from, over the bottom of the video (one row, with the next one
+         peeking in below it), or full screen once it ended. Focus is
+         virtual, like ButtonRow: the coordinator moves focusedIndex and plays the chosen video. -->
+    <interface>
+        <field id="items" type="nodearray" />
+        <field id="focusedIndex" type="integer" value="0" />
+        <field id="columns" type="integer" value="5" /> <!-- read-only: videos in each row -->
+        <field id="ended" type="boolean" value="false" />
+    </interface>
+    <children>
+        <Rectangle id="endedBackground" width="1280" height="720" color="0x000000FF" visible="false" />
+        <Group id="upNextPanel" translation="[0, 372]">
+            <Poster id="panelBackground" width="1280" height="348" uri="pkg:/images/up-next-gradient.png" />
+            <Label id="upNextTitle" translation="[68, 32]" color="0xF1F1F1FF">
+                <Font role="font" uri="font:BoldSystemFontFile" size="26" />
+            </Label>
+            <Label id="upNextHint" translation="[612, 36]" width="600" horizAlign="right" color="0xAAAAAAFF"
+                font="font:SmallestSystemFont" />
+            <Group id="upNextCards" translation="[68, 72]" />
+        </Group>
+    </children>
+</component>

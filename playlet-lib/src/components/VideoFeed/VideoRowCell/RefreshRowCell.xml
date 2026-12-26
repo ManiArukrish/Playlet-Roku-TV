@@ -1,0 +1,31 @@
+<component name="RefreshRowCell" extends="Group">
+    <children>
+        <Rectangle
+            width="350"
+            height="196"
+            color="#272727FF">
+            <Poster
+                width="64"
+                height="64"
+                translation="[143,40]"
+                uri="pkg:/images/icons/refresh.png" />
+            <Label
+                width="350"
+                horizAlign="center"
+                translation="[0,122]"
+                color="#EBEBEBFF"
+                font="font:SmallestBoldSystemFont"
+                text="Refresh" />
+            <Poster
+                width="350"
+                height="196"
+                uri="pkg:/images/corners-black.$$RES$$.9.png" />
+        </Rectangle>
+        <Label
+            width="350"
+            wrap="true"
+            translation="[0,220]"
+            font="font:SmallestSystemFont"
+            text="Get new videos in every row" />
+    </children>
+</component>

@@ -1,0 +1,30 @@
+import "pkg:/components/Services/Invidious/InvidiousToContentNode.bs"
+import "pkg:/components/VideoQueue/VideoQueueUtils.bs"
+
+namespace ChannelUtils
+    function Open(contentNode as object, appController = invalid as object)
+        channelView = CreateObject("roSGNode", "ChannelView")
+        if appController = invalid
+            appController = m.appController
+        end if
+        appController@.PushScreen(channelView)
+        channelView@.BindNode()
+        channelView.content = contentNode
+    end function
+
+    ' From a playing video: it shrinks to the corner, and Back on the page returns to it.
+    function OpenFromPlayer(videoQueue as object, channel as object) as void
+        if VideoQueueUtils.IsVideoPlayerFullScreen(videoQueue)
+            VideoQueueUtils.ToggleVideoPictureInPicture(videoQueue)
+        end if
+
+        appController = videoQueue.appController
+        stack = appController.stack
+        view = stack.getChild(stack.getChildCount() - 1)
+        if view = invalid or not view.hasField("fromPlayer") or view.authorId <> channel.authorId
+            ChannelUtils.Open(InvidiousContent.ToChannelContentNode(invalid, channel), appController)
+            view = stack.getChild(stack.getChildCount() - 1)
+        end if
+        view.fromPlayer = true
+    end function
+end namespace

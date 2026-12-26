@@ -1,0 +1,34 @@
+<component name="VideoRowList" extends="RowList" includes="AutoBind,ContextMenuProvider,Disposable">
+    <interface>
+        <field id="appController" type="node" bind="/AppController" />
+        <field id="invidious" type="node" bind="/Invidious" />
+        <field id="profilesService" type="node" bind="/ProfilesService" />
+        <field id="videoQueue" type="node" bind="/VideoQueue" />
+        <field id="bookmarksService" type="node" bind="/BookmarksService" />
+        <field id="jobQueue" type="node" bind="/JobQueue" />
+        <field id="preferences" type="node" bind="/Preferences" />
+        <field id="webServer" type="node" bind="/WebServer" />
+        <!-- Play a short preview in the tile the focus rests on, if the setting is on -->
+        <field id="showGlimpse" type="boolean" value="false" />
+        <field id="screen" type="node" />
+        <!-- When set, the items of the (single) feed wrap into rows of this many, and more load on the way down.
+             The first row is the feed itself; the rows below it only hold items. -->
+        <field id="gridColumns" type="integer" value="0" />
+        <field id="feeds" type="array" onChange="OnFeedsChange" />
+        <!-- 
+            someContentReady is a field specifically for the search screen.
+            It is set to true when there are some search results
+            and set to false when there are no search results.
+            It a signal to make sure to hide the loading indicator.
+         -->
+        <field id="someContentReady" type="bool" alwaysNotify="true" />
+        <!-- The refresh tile was pressed (a feed with isRefresh) -->
+        <field id="refreshSelected" type="bool" alwaysNotify="true" />
+        <field id="onError" type="string" alwaysNotify="true" />
+        <function name="OpenPlaylist" />
+        <function name="OpenChannel" />
+        <function name="OpenVideoChannel" />
+        <function name="OpenPlaylistChannel" />
+        <function name="Refresh" />
+    </interface>
+</component>

@@ -1,0 +1,17 @@
+<component name="PlayerMenu" extends="Group">
+    <!-- List of choices over the video (subtitles, quality). Focus is virtual, like ButtonRow: the coordinator
+         keeps the real focus on the Video node and moves focusedIndex. -->
+    <interface>
+        <field id="title" type="string" alias="menuTitle.text" />
+        <field id="items" type="array" /> <!-- [{ label: string, checked: boolean }] -->
+        <field id="focusedIndex" type="integer" value="0" />
+    </interface>
+    <children>
+        <Rectangle id="menuBackground" width="420" height="500" color="0x161616FF" opacity="0.95" translation="[792, 90]">
+            <Label id="menuTitle" translation="[24, 18]" width="372" color="0xF1F1F1FF">
+                <Font role="font" uri="font:BoldSystemFontFile" size="26" />
+            </Label>
+            <Group id="menuRows" translation="[12, 68]" />
+        </Rectangle>
+    </children>
+</component>

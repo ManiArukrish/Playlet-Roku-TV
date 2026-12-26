@@ -1,0 +1,137 @@
+import "pkg:/source/utils/IndicText.bs"
+import "pkg:/source/utils/MathUtils.bs"
+import "pkg:/source/utils/StringUtils.bs"
+import "pkg:/source/utils/Types.bs"
+
+const UP_NEXT_COLUMNS = 5 ' the `columns` field
+const UP_NEXT_ROWS = 3 ' rows on screen once the video ended; while it plays, one and the top of the next
+const ROW_HEIGHT = 212
+const CARD_WIDTH = 212
+const CARD_HEIGHT = 119
+const CARD_SPACING = 20
+const RING_PADDING = 7
+
+function Init()
+    m.panel = m.top.findNode("upNextPanel")
+    m.panelBackground = m.top.findNode("panelBackground")
+    m.endedBackground = m.top.findNode("endedBackground")
+    m.title = m.top.findNode("upNextTitle")
+    m.title.text = "Up next"
+    m.hint = m.top.findNode("upNextHint")
+    m.hint.text = "OK to play  •  Down for more rows  •  Back to close"
+    cardsGroup = m.top.findNode("upNextCards")
+    m.cards = []
+    for i = 0 to UP_NEXT_COLUMNS * UP_NEXT_ROWS - 1
+        card = cardsGroup.createChild("Group")
+        card.translation = [(i mod UP_NEXT_COLUMNS) * (CARD_WIDTH + CARD_SPACING), (i \ UP_NEXT_COLUMNS) * ROW_HEIGHT]
+
+        thumbnail = card.createChild("Poster")
+        thumbnail.loadDisplayMode = "scaleToZoom"
+        thumbnail.width = CARD_WIDTH
+        thumbnail.height = CARD_HEIGHT
+        thumbnail.failedBitmapUri = "pkg:/images/thumbnail-missing.jpg"
+
+        corners = card.createChild("Poster")
+        corners.uri = "pkg:/images/corners-black.$$RES$$.9.png"
+        corners.width = CARD_WIDTH
+        corners.height = CARD_HEIGHT
+
+        durationBox = card.createChild("Rectangle")
+        durationBox.color = "#161616CC"
+        durationBox.height = 24
+        duration = durationBox.createChild("Label")
+        duration.translation = [6, 0]
+        duration.height = 24
+        duration.vertAlign = "center"
+        duration.color = "#EBEBEBFF"
+        duration.font = "font:SmallestSystemFont"
+
+        ring = card.createChild("Poster")
+        ring.uri = "pkg:/images/focus-ring.$$RES$$.9.png"
+        ring.translation = [-RING_PADDING, -RING_PADDING]
+        ring.width = CARD_WIDTH + 2 * RING_PADDING
+        ring.height = CARD_HEIGHT + 2 * RING_PADDING
+
+        title = card.createChild("Label")
+        title.translation = [0, CARD_HEIGHT + 12]
+        title.width = CARD_WIDTH
+        title.maxLines = 2
+        title.wrap = true
+        title.color = "#EBEBEBFF"
+        title.font = "font:SmallestBoldSystemFont"
+
+        author = card.createChild("Label")
+        author.translation = [0, CARD_HEIGHT + 62]
+        author.width = CARD_WIDTH
+        author.color = "#AAAAAAFF"
+        author.font = "font:SmallestSystemFont"
+
+        m.cards.Push({ node: card, thumbnail: thumbnail, ring: ring, title: title, author: author, durationBox: durationBox, duration: duration })
+    end for
+
+    m.top.columns = UP_NEXT_COLUMNS
+    m.firstShown = -1
+    m.top.ObserveField("items", FuncName(OnItems))
+    m.top.ObserveField("focusedIndex", FuncName(Render))
+    m.top.ObserveField("ended", FuncName(OnEnded))
+end function
+
+function OnEnded() as void
+    ended = m.top.ended
+    m.endedBackground.visible = ended
+    m.panelBackground.visible = not ended
+    m.panel.translation = ended ? [0, 10] : [0, 372]
+    m.title.text = ended ? "What do you want to watch next?" : "Up next"
+    Render()
+end function
+
+function OnItems() as void
+    m.firstShown = -1
+    Render()
+end function
+
+function Render() as void
+    items = ValidArray(m.top.items)
+    focusedIndex = m.top.focusedIndex
+    ' scroll whole rows, so the focused video stays on screen.
+    firstRow = focusedIndex \ UP_NEXT_COLUMNS
+    if m.top.ended
+        rowCount = (items.Count() + UP_NEXT_COLUMNS - 1) \ UP_NEXT_COLUMNS
+        firstRow = MathUtils.Clamp(firstRow - 1, 0, MathUtils.Max(rowCount - UP_NEXT_ROWS, 0))
+    end if
+    first = firstRow * UP_NEXT_COLUMNS
+
+    ' the cards only change when the rows scroll; otherwise just the highlight moves.
+    if first <> m.firstShown
+        m.firstShown = first
+        for i = 0 to m.cards.Count() - 1
+            index = first + i
+            m.cards[i].node.visible = index < items.Count()
+            if index < items.Count()
+                FillCard(m.cards[i], items[index])
+            end if
+        end for
+    end if
+    for i = 0 to m.cards.Count() - 1
+        m.cards[i].ring.visible = first + i = focusedIndex
+    end for
+end function
+
+function FillCard(card as object, item as object) as void
+    author = item._author
+    if StringUtils.IsNullOrEmpty(author) and IsArray(item.lines) and item.lines.Count() > 0
+        author = item.lines[0]
+    end if
+    card.thumbnail.uri = item.thumbnail
+    IndicText.SetLabel(card.title, item.title, 18, true)
+    IndicText.SetLabel(card.author, author, 18)
+
+    lengthText = ValidString(item.lengthText)
+    card.durationBox.visible = lengthText <> ""
+    if lengthText <> ""
+        card.duration.text = lengthText
+        boxWidth = card.duration.boundingRect().width + 12
+        card.durationBox.width = boxWidth
+        card.durationBox.translation = [CARD_WIDTH - boxWidth - 8, CARD_HEIGHT - 32]
+    end if
+end function

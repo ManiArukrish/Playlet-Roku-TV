@@ -1,0 +1,43 @@
+<component name="SubscriptionsScreen" extends="Group" includes="AutoBind,Focus,ContextMenuProvider">
+    <interface>
+        <field id="navBar" type="node" bind="/NavBar" />
+        <field id="profilesService" type="node" bind="/ProfilesService" />
+        <function name="Refresh" />
+    </interface>
+    <children>
+        <Label
+            id="signInLabel"
+            translation="[145,340]"
+            width="920"
+            horizAlign="center"
+            font="font:SmallSystemFont"
+            text="To see your subscriptions, sign in from Profile in the menu on the left."
+            wrap="true"
+            visible="false" />
+        <Group id="signedIn" visible="false">
+            <Label
+                translation="[90,40]"
+                text="Subscriptions">
+                <Font role="font" uri="font:BoldSystemFontFile" size="26" />
+            </Label>
+            <VideoRowList
+                itemComponentName="RowCell"
+                id="rowList"
+                translation="[0,70]"
+                numRows="2"
+                gridColumns="3"
+                rowitemSize="[[350,196]]"
+                rowItemSpacing="[[25,0]]"
+                itemSize="[1280,326]"
+                itemSpacing="[0,30]"
+                rowLabelOffset="[[90,20]]"
+                focusXOffset="[90]"
+                showRowLabel="[false]"
+                rowFocusAnimationStyle="floatingfocus"
+                variableWidthItems="true"
+                focusBitmapUri="pkg:/images/focus-ring.$$RES$$.9.png">
+                <Font role="rowLabelFont" uri="font:BoldSystemFontFile" size="26" />
+            </VideoRowList>
+        </Group>
+    </children>
+</component>

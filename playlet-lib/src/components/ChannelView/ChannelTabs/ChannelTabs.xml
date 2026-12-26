@@ -1,0 +1,13 @@
+<component name="ChannelTabs" extends="Group">
+    <!-- A row of choices on the channel page (Latest, Popular, Shorts, Playlists...).
+         Left/Right move, OK opens. -->
+    <interface>
+        <field id="items" type="array" onChange="OnItemsChange" /> <!-- [{ id: string, title: string }] -->
+        <field id="selectedId" type="string" onChange="Repaint" />
+        <field id="maxWidth" type="integer" value="1050" />
+        <field id="itemSelected" type="string" alwaysNotify="true" />
+    </interface>
+    <children>
+        <Group id="pills" />
+    </children>
+</component>

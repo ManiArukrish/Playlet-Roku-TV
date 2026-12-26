@@ -1,0 +1,6 @@
+<component name="RefreshContentNode" extends="ContentNode">
+    <interface>
+        <field id="type" type="string" value="refresh" />
+        <field id="HDItemWidth" type="float" value="350" />
+    </interface>
+</component>

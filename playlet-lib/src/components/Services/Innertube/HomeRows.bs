@@ -1,0 +1,615 @@
+import "pkg:/components/Services/Innertube/BrowseEndpoint.bs"
+import "pkg:/components/Services/Innertube/InnertubeService.bs"
+import "pkg:/components/Services/Innertube/NextEndpoint.bs"
+import "pkg:/components/Services/Innertube/SearchFilters.bs"
+import "pkg:/source/services/HttpClient.bs"
+import "pkg:/source/utils/Logging.bs"
+import "pkg:/source/utils/MathUtils.bs"
+import "pkg:/source/utils/ObjectUtils.bs"
+import "pkg:/source/utils/StringUtils.bs"
+import "pkg:/source/utils/Types.bs"
+
+namespace Innertube
+
+    const HOME_ROWS_MAX_HOME_PAGES = 4
+    const HOME_ROWS_MAX_HISTORY_PAGES = 3
+    const HOME_ROWS_MAX_TOP_CHANNELS = 10
+    ' A row with fewer new videos than this gets more, so that a refresh visibly changes it
+    const HOME_ROWS_MIN_NEW_ITEMS = 4
+
+    ' The rows of the home page. Each one is, in this order:
+    ' 1. the shelf of that name on the user's own YouTube home page
+    ' 2. for some rows, something made from the user's watch history
+    ' 3. a search on the subject of the row
+    ' Lives as long as the web server, so that rows share one copy of the YouTube home page.
+    class HomeRows
+
+        private rows as object
+        private shown as object
+        private channels as object
+        private key as string
+        private home as object
+        private history as object
+
+        function new()
+            m.rows = m.CreateRows()
+            m.shown = {}
+            m.channels = {}
+            m.key = ""
+            m.Reset()
+        end function
+
+        ' options: accessToken, onBehalfOfUser, disableShorts, refresh (changes when the user asks for new videos), continuation
+        ' Returns { items, continuation } or { error }
+        function GetRow(rowId as string, options as object) as object
+            row = m.rows[rowId]
+            if row = invalid
+                return { error: `Unknown home row: ${rowId}` }
+            end if
+
+            continuation = ValidString(options.continuation)
+            if continuation <> ""
+                return m.GetNextPage(rowId, continuation, options)
+            end if
+
+            key = `${options.refresh}|${options.onBehalfOfUser}|${options.accessToken}`
+            if key <> m.key
+                m.key = key
+                m.Reset()
+            end if
+
+            if rowId = "top_channels"
+                return { "items": m.GetTopChannels(options) }
+            end if
+
+            page = m.GetPersonalPage(rowId, row, options)
+            if page = invalid
+                page = m.GetSearchPage(rowId, row, options)
+            end if
+            if page.error = invalid
+                m.MarkShown(rowId, page.items)
+            end if
+            return page
+        end function
+
+        private function CreateRows() as object
+            ' names: titles of the YouTube shelf, without "and more"
+            return {
+                "recommended": {
+                    names: ["recommended", "recommended for you"]
+                    queries: ["most popular videos this week", "best videos this month", "trending videos today"]
+                }
+                "new_to_you": {
+                    names: ["new to you"]
+                    queries: ["best short documentary", "amazing stories explained", "how it is made", "travel vlog 4k"]
+                }
+                "soundtracks": {
+                    names: ["soundtracks", "soundtrack", "movie soundtracks", "film scores"]
+                    queries: ["movie soundtrack", "film score soundtrack", "best movie songs soundtrack", "epic soundtrack music"]
+                }
+                "consumer_electronics": {
+                    names: ["consumer electronics", "electronics", "gadgets", "technology"]
+                    queries: ["tech review", "new gadgets review", "smartphone review", "best tech"]
+                }
+                "nature_documentaries": {
+                    names: ["nature documentaries", "nature documentary", "documentaries"]
+                    queries: ["nature documentary full", "planet earth documentary", "ocean documentary", "david attenborough documentary"]
+                }
+                "top_channels": {
+                    names: []
+                    queries: []
+                }
+                "music_videos": {
+                    names: ["recommended music videos", "music videos", "recommended music", "music"]
+                    queries: ["official music video", "new music video", "top hits music video", "latest video songs"]
+                }
+                "gaming": {
+                    names: ["gaming", "video games", "games", "recommended gaming videos"]
+                    queries: ["gaming", "new game gameplay", "best games", "gaming highlights"]
+                }
+                "wildlife": {
+                    names: ["wildlife", "wild animals", "animals"]
+                    queries: ["wildlife documentary", "wild animals 4k", "safari animals", "big cats wildlife"]
+                }
+                "superhero_movies": {
+                    names: ["superhero movies", "superheroes", "superhero films", "superhero"]
+                    queries: ["superhero movie trailer", "marvel movie", "superhero movie scenes", "superhero movies explained"]
+                }
+                "classical_music": {
+                    names: ["classical music", "classical"]
+                    queries: ["classical music", "best of mozart", "piano classical music", "beethoven symphony"]
+                }
+                "nature": {
+                    names: ["nature", "natural environment", "landscapes"]
+                    queries: ["nature 4k relaxing", "beautiful nature scenery", "mountains and forest 4k", "nature sounds 4k"]
+                }
+                "indie_music": {
+                    names: ["indie music", "indie", "independent music", "indie pop", "indie rock"]
+                    queries: ["indie music playlist", "new indie songs", "indie folk", "indie rock"]
+                }
+                "new_age_music": {
+                    names: ["new-age music", "new age music", "new age"]
+                    queries: ["new age music", "ambient new age relaxing music", "enya enigma new age", "meditation music"]
+                }
+                "action_games": {
+                    names: ["action games", "action-adventure games", "action-adventure game", "action game"]
+                    queries: ["action game gameplay", "action adventure game walkthrough", "new action games", "best action games"]
+                }
+            }
+        end function
+
+        private function Reset() as void
+            m.home = { shelves: [], continuation: "", pages: 0, done: false }
+            m.history = invalid
+        end function
+
+        private function GetPersonalPage(rowId as string, row as object, options as object) as object
+            if StringUtils.IsNullOrEmpty(options.accessToken)
+                return invalid
+            end if
+
+            shelf = m.FindShelf(row.names, options)
+            if shelf = invalid and rowId = "recommended" and m.home.shelves.Count() > 0
+                shelf = m.home.shelves[0]
+            end if
+            if shelf <> invalid
+                page = m.PreferNew(rowId, shelf.items, shelf.continuation, "home:", options)
+                if page <> invalid
+                    return page
+                end if
+            end if
+
+            items = invalid
+            if rowId = "recommended"
+                items = m.GetRelatedToHistory(options)
+            else if rowId = "new_to_you"
+                items = m.GetFromUnknownChannels(options)
+            end if
+            if items = invalid or items.Count() < HOME_ROWS_MIN_NEW_ITEMS
+                return invalid
+            end if
+            return { "items": m.NewFirst(rowId, items) }
+        end function
+
+        ' The page with unseen videos first. When it has too few of them: the next page, or invalid.
+        private function PreferNew(rowId as string, items as object, continuation as string, source as string, options as object) as object
+            for i = 1 to 2
+                if m.CountNew(rowId, items) >= HOME_ROWS_MIN_NEW_ITEMS or (i = 1 and items.Count() > 0 and not m.WasShown(rowId))
+                    page = { "items": m.NewFirst(rowId, items) }
+                    if continuation <> ""
+                        page["continuation"] = source + continuation
+                    end if
+                    return page
+                end if
+                if continuation = "" or i = 2
+                    return invalid
+                end if
+                nextPage = m.FetchNextPage(source + continuation, options)
+                if nextPage.error <> invalid
+                    return invalid
+                end if
+                items = nextPage.items
+                continuation = ValidString(nextPage.continuation).Mid(source.Len())
+            end for
+            return invalid
+        end function
+
+        private function GetSearchPage(rowId as string, row as object, options as object) as object
+            first = ValidString(options.refresh).ToInt() mod row.queries.Count()
+            lastPage = invalid
+            ' Another query when this one has nothing new
+            for i = 0 to 1
+                query = row.queries[(first + i) mod row.queries.Count()]
+                result = InnertubeService.Search(query, {
+                    "disableShorts": options.disableShorts
+                    searchFilters: { type: "video" }
+                })
+                if result.error <> invalid
+                    lastPage = { error: result.error }
+                    continue for
+                end if
+
+                feeds = ValidArray(result.feeds)
+                if feeds.Count() = 0
+                    continue for
+                end if
+                items = m.OnlyVideos(feeds[0].items)
+                if items.Count() = 0
+                    continue for
+                end if
+
+                continuation = ValidString(feeds[0].continuation)
+                page = m.PreferNew(rowId, items, continuation, "search:", options)
+                if page <> invalid
+                    return page
+                end if
+                lastPage = { "items": items }
+                if continuation <> ""
+                    lastPage["continuation"] = "search:" + continuation
+                end if
+            end for
+            if lastPage = invalid
+                return { "items": [] }
+            end if
+            return lastPage
+        end function
+
+        private function GetNextPage(rowId as string, continuation as string, options as object) as object
+            page = m.FetchNextPage(continuation, options)
+            if page.error = invalid
+                m.MarkShown(rowId, page.items)
+            end if
+            return page
+        end function
+
+        private function FetchNextPage(continuation as string, options as object) as object
+            if continuation.StartsWith("home:")
+                source = "home:"
+                result = InnertubeService.GetHome({
+                    "accessToken": options.accessToken
+                    "onBehalfOfUser": options.onBehalfOfUser
+                    "disableShorts": options.disableShorts
+                    "continuation": continuation.Mid(source.Len())
+                })
+            else if continuation.StartsWith("search:")
+                source = "search:"
+                result = InnertubeService.Search("", {
+                    "disableShorts": options.disableShorts
+                    "continuation": continuation.Mid(source.Len())
+                })
+            else
+                return { error: "Invalid continuation" }
+            end if
+
+            if result.error <> invalid
+                return { error: result.error }
+            end if
+            feeds = ValidArray(result.feeds)
+            if feeds.Count() = 0
+                return { "items": [] }
+            end if
+
+            page = { "items": ValidArray(feeds[0].items) }
+            if source = "search:"
+                page["items"] = m.OnlyVideos(page["items"])
+            end if
+            nextContinuation = ValidString(feeds[0].continuation)
+            if nextContinuation <> ""
+                page["continuation"] = source + nextContinuation
+            end if
+            return page
+        end function
+
+        ' Looks in the shelves we have, and loads more of the YouTube home page as long as there is some.
+        private function FindShelf(names as object, options as object) as object
+            checked = 0
+            while true
+                for i = checked to m.home.shelves.Count() - 1
+                    for each name in names
+                        if m.home.shelves[i].name = name
+                            return m.home.shelves[i]
+                        end if
+                    end for
+                end for
+                checked = m.home.shelves.Count()
+                if not m.LoadHomePage(options)
+                    return invalid
+                end if
+            end while
+            return invalid
+        end function
+
+        ' Returns false when there is nothing more to load
+        private function LoadHomePage(options as object) as boolean
+            if m.home.done
+                return false
+            end if
+
+            requestOptions = { "onBehalfOfUser": options.onBehalfOfUser, "accessToken": options.accessToken }
+            if m.home.continuation <> ""
+                requestOptions["continuation"] = m.home.continuation
+            end if
+            request = Innertube.CreateBrowseRequest("FEwhat_to_watch", Innertube.ClientType.Tv, requestOptions)
+            request.Header("Authorization", "Bearer " + options.accessToken)
+            response = request.Await()
+
+            m.home.pages += 1
+            if not response.IsSuccess()
+                LogWarn("Failed to load the YouTube home page:", response.ErrorMessage())
+                m.home.done = true
+                return false
+            end if
+
+            responseData = response.Json()
+            sectionList = ObjectUtils.Dig(responseData, ["continuationContents", "sectionListContinuation"])
+            if sectionList = invalid
+                sectionList = ObjectUtils.Dig(responseData, ["contents", "tvBrowseRenderer", "content", "tvSurfaceContentRenderer", "content", "sectionListRenderer"])
+            end if
+
+            for each section in ValidArray(ObjectUtils.Dig(sectionList, ["contents"]))
+                shelfRenderer = ObjectUtils.Dig(section, ["shelfRenderer"])
+                if shelfRenderer <> invalid
+                    feeds = Innertube.ParseResponseDataForFeeds([section], {
+                        request: request
+                        disableShorts: options.disableShorts
+                        browseId: "FEwhat_to_watch"
+                        noContainers: true
+                    })
+                    if feeds.Count() > 0 and ValidArray(feeds[0].items).Count() > 0
+                        name = m.ShelfName(shelfRenderer)
+                        LogInfo("YouTube home shelf:", name)
+                        m.home.shelves.Push({
+                            name: name
+                            items: feeds[0].items
+                            continuation: ValidString(feeds[0].continuation)
+                        })
+                    end if
+                end if
+            end for
+
+            m.home.continuation = ValidString(ObjectUtils.Dig(sectionList, ["continuations", 0, "nextContinuationData", "continuation"]))
+            if m.home.continuation = "" or m.home.pages >= HOME_ROWS_MAX_HOME_PAGES
+                m.home.done = true
+            end if
+            return true
+        end function
+
+        private function ShelfName(shelfRenderer as object) as string
+            title = Innertube.ParseText(ObjectUtils.Dig(shelfRenderer, ["headerRenderer", "shelfHeaderRenderer", "avatarLockup", "avatarLockupRenderer", "title"]))
+            if title = ""
+                title = Innertube.ParseText(ObjectUtils.Dig(shelfRenderer, ["headerRenderer", "shelfHeaderRenderer", "title"]))
+            end if
+            if title = ""
+                title = Innertube.ParseText(ObjectUtils.Dig(shelfRenderer, ["title"]))
+            end if
+            name = LCase(title).Trim()
+            suffix = " and more"
+            if name.EndsWith(suffix)
+                name = name.Left(name.Len() - suffix.Len())
+            end if
+            return name
+        end function
+
+        private function GetHistory(options as object) as object
+            if m.history <> invalid
+                return m.history
+            end if
+            m.history = []
+            continuation = ""
+            for i = 1 to HOME_ROWS_MAX_HISTORY_PAGES
+                requestOptions = { "onBehalfOfUser": options.onBehalfOfUser, "accessToken": options.accessToken }
+                if continuation <> ""
+                    requestOptions["continuation"] = continuation
+                end if
+                result = InnertubeService.GetWatchHistory(requestOptions)
+                feeds = ValidArray(result.feeds)
+                if result.error <> invalid or feeds.Count() = 0
+                    exit for
+                end if
+                for each feed in feeds
+                    m.history.Append(m.OnlyVideos(feed.items))
+                end for
+                continuation = ValidString(feeds[feeds.Count() - 1].continuation)
+                if continuation = ""
+                    exit for
+                end if
+            end for
+            return m.history
+        end function
+
+        ' The suggestions YouTube makes for something watched lately
+        private function GetRelatedToHistory(options as object) as object
+            history = m.GetHistory(options)
+            if history.Count() = 0
+                return invalid
+            end if
+            index = ValidString(options.refresh).ToInt() mod MathUtils.Min(history.Count(), 8)
+            request = Innertube.CreateNextRequest({ "videoId": history[index].videoId })
+            response = request.Await()
+            if not response.IsSuccess()
+                return invalid
+            end if
+            parsed = Innertube.ParseInnertubeNextResponse(response.Json(), {}, request)
+            return ValidArray(parsed["recommendedVideos"])
+        end function
+
+        ' Videos of the YouTube home page made by people the user has not watched lately
+        private function GetFromUnknownChannels(options as object) as object
+            known = {}
+            for each video in m.GetHistory(options)
+                known[m.ChannelKey(video)] = true
+            end for
+
+            items = []
+            for each shelf in m.home.shelves
+                ' The videos of the other rows are not repeated here
+                if m.BelongsToRow(shelf.name)
+                    continue for
+                end if
+                for each item in m.OnlyVideos(shelf.items)
+                    channelKey = m.ChannelKey(item)
+                    isRecommended = m.WasShown("recommended") and not m.IsNew("recommended", item)
+                    if channelKey <> "" and not known.DoesExist(channelKey) and not isRecommended
+                        ' one video for each of them
+                        known[channelKey] = true
+                        items.Push(item)
+                    end if
+                end for
+            end for
+            return items
+        end function
+
+        private function BelongsToRow(shelfName as string) as boolean
+            for each rowId in m.rows
+                if rowId <> "recommended"
+                    for each name in m.rows[rowId].names
+                        if name = shelfName
+                            return true
+                        end if
+                    end for
+                end if
+            end for
+            return false
+        end function
+
+        private function GetTopChannels(options as object) as object
+            if StringUtils.IsNullOrEmpty(options.accessToken)
+                return []
+            end if
+
+            counts = {}
+            for each video in m.GetHistory(options)
+                channelKey = m.ChannelKey(video)
+                if channelKey <> ""
+                    if not counts.DoesExist(channelKey)
+                        counts[channelKey] = { key: channelKey, watched: 0, authorId: ValidString(video.authorId), author: m.ChannelName(video) }
+                    end if
+                    counts[channelKey].watched += 1
+                end if
+            end for
+
+            channels = []
+            for each channelKey in counts
+                channels.Push(counts[channelKey])
+            end for
+            channels.SortBy("watched", "r")
+            while channels.Count() > HOME_ROWS_MAX_TOP_CHANNELS
+                channels.Pop()
+            end while
+
+            m.LoadChannels(channels)
+
+            items = []
+            for each channel in channels
+                if m.channels[channel.key] <> invalid
+                    items.Push(m.channels[channel.key])
+                end if
+            end for
+            return items
+        end function
+
+        ' Looks channels up by name to get their picture, all at the same time.
+        private function LoadChannels(channels as object) as void
+            pending = []
+            for each channel in channels
+                if not m.channels.DoesExist(channel.key) and channel.author <> ""
+                    request = HttpClient.Post("https://www.youtube.com/youtubei/v1/search?prettyPrint=false&alt=json").JsonBody({
+                        "context": Innertube.CreateContext(Innertube.ClientType.Web, CreateObject("roDeviceInfo"))
+                        "query": channel.author
+                        "params": Innertube.GetEncodedSearchFilters({ type: "channel" })
+                    })
+                    request.Headers(Innertube.CreateHeaders(Innertube.ClientType.Web))
+                    pending.Push({ channel: channel, request: request, response: request.Send() })
+                end if
+            end for
+
+            for each item in pending
+                channel = item.channel
+                found = invalid
+                response = item.response.Await()
+                if response.IsSuccess()
+                    feeds = Innertube.ParseResponseDataForFeeds(response.Json(), { request: item.request })
+                    for each feed in feeds
+                        for each result in ValidArray(feed.items)
+                            if result.type = "channel" and found = invalid
+                                sameId = channel.authorId <> "" and ValidString(result.authorId) = channel.authorId
+                                sameName = channel.authorId = "" and LCase(ValidString(result.author)) = LCase(channel.author)
+                                if sameId or sameName
+                                    found = result
+                                end if
+                            end if
+                        end for
+                    end for
+                end if
+                if found = invalid and channel.authorId <> ""
+                    ' It can still be opened, only its picture is missing
+                    found = { "type": "channel", "authorId": channel.authorId, "author": channel.author }
+                end if
+                if found <> invalid
+                    m.channels[channel.key] = found
+                end if
+            end for
+        end function
+
+        private function ChannelKey(video as object) as string
+            if not StringUtils.IsNullOrEmpty(video.authorId)
+                return video.authorId
+            end if
+            return LCase(m.ChannelName(video))
+        end function
+
+        ' TV tiles have it at the start of their first line: "Name   224K   2 days ago"
+        private function ChannelName(video as object) as string
+            if not StringUtils.IsNullOrEmpty(video.author)
+                return video.author
+            end if
+            lines = ValidArray(video.lines)
+            if lines.Count() = 0
+                return ""
+            end if
+            return ValidString(lines[0]).Split("   ")[0].Split(" • ")[0].Trim()
+        end function
+
+        private function OnlyVideos(items as object) as object
+            videos = []
+            for each item in ValidArray(items)
+                if item.type = "video"
+                    videos.Push(item)
+                end if
+            end for
+            return videos
+        end function
+
+        private function ItemId(item as object) as string
+            if item.type = "video"
+                return ValidString(item.videoId)
+            else if item.type = "playlist"
+                return ValidString(item.playlistId)
+            end if
+            return ValidString(item.authorId)
+        end function
+
+        private function WasShown(rowId as string) as boolean
+            return m.shown.DoesExist(rowId)
+        end function
+
+        private function IsNew(rowId as string, item as object) as boolean
+            return not m.shown.DoesExist(rowId) or not m.shown[rowId].DoesExist(m.ItemId(item))
+        end function
+
+        private function CountNew(rowId as string, items as object) as integer
+            count = 0
+            for each item in items
+                if m.IsNew(rowId, item)
+                    count += 1
+                end if
+            end for
+            return count
+        end function
+
+        private function NewFirst(rowId as string, items as object) as object
+            newItems = []
+            oldItems = []
+            for each item in items
+                if m.IsNew(rowId, item)
+                    newItems.Push(item)
+                else
+                    oldItems.Push(item)
+                end if
+            end for
+            newItems.Append(oldItems)
+            return newItems
+        end function
+
+        private function MarkShown(rowId as string, items as object) as void
+            if not m.shown.DoesExist(rowId) or m.shown[rowId].Count() > 300
+                m.shown[rowId] = {}
+            end if
+            for each item in items
+                m.shown[rowId][m.ItemId(item)] = true
+            end for
+        end function
+
+    end class
+
+end namespace

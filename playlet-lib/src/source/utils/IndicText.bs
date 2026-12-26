@@ -1,0 +1,463 @@
+import "pkg:/source/utils/IndicTextData.bs"
+
+' Roku draws one glyph per character, without reordering or joining letters, and its system fonts lack many
+' scripts and symbols. The PlayletIndic fonts hold every joined shape of the Indian scripts under its own code,
+' and this file converts text to those codes. They also hold Thai, Cyrillic, Greek, symbols and emojis.
+' PlayletEast holds the common Chinese, Japanese and Korean characters. The fonts and IndicTextData.bs come
+' from tools/indic/build_indic_font.py.
+namespace IndicText
+
+    const LATIN = 0
+    const INDIC = 1
+    const EAST = 2
+    const SYMBOLS = 3
+
+    ' Sets a label's text, using our own fonts only when the text needs one.
+    function SetLabel(label as object, text as dynamic, size = 18 as integer, bold = false as boolean) as void
+        if label = invalid
+            return
+        end if
+        if text = invalid
+            text = ""
+        end if
+
+        kind = IndicText.FontKindOf(text)
+        if kind = IndicText.LATIN
+            if label.hasField("latinFont")
+                label.font = label.latinFont
+            end if
+            label.text = text
+            return
+        end if
+
+        if not label.hasField("latinFont")
+            label.addFields({ latinFont: label.font })
+        end if
+        label.font = IndicText.GetFont(kind, size, bold)
+        label.text = IndicText.Shape(text)
+    end function
+
+    function GetFont(kind as integer, size as integer, bold as boolean) as object
+        if m.indicFonts = invalid
+            m.indicFonts = {}
+        end if
+        name = "PlayletIndic-Regular"
+        if kind = IndicText.EAST
+            name = "PlayletEast-Regular"
+        else if bold and kind = IndicText.INDIC
+            ' Symbols and emojis are only in the regular font, to keep the app small
+            name = "PlayletIndic-Bold"
+        end if
+        key = `${name}-${size}`
+        font = m.indicFonts[key]
+        if font = invalid
+            font = CreateObject("roSGNode", "Font")
+            font.uri = `pkg:/fonts/${name}.ttf`
+            font.size = size
+            m.indicFonts[key] = font
+        end if
+        return font
+    end function
+
+    ' Which font a text needs, from its UTF-8 bytes. Text with a script that our fonts lack (such as Arabic)
+    ' stays with Roku's font.
+    function FontKindOf(text as string) as integer
+        bytes = CreateObject("roByteArray")
+        bytes.FromAsciiString(text)
+        count = bytes.Count()
+        found = IndicText.LATIN
+        hasIndic = false
+        i = 0
+        while i < count
+            b = bytes[i]
+            if b < 128
+                i += 1
+            else if b < 224
+                if b >= 214
+                    return IndicText.LATIN
+                else if b >= 201 and found = IndicText.LATIN
+                    found = IndicText.INDIC
+                end if
+                i += 2
+            else if b < 240 and i + 2 < count
+                code = (b - 224) * 4096 + (bytes[i + 1] - 128) * 64 + bytes[i + 2] - 128
+                if code < 3712
+                    if code < 2304 or (code >= 2816 and code < 2944) or (code >= 3456 and code < 3584)
+                        return IndicText.LATIN
+                    end if
+                    hasIndic = true
+                else if code < 7424 or (code >= 7616 and code < 7680) or (code >= 7936 and code < 8192)
+                    return IndicText.LATIN
+                else if (code >= 12352 and code < 40960) or (code >= 44032 and code < 55204) or (code >= 65377 and code < 65440)
+                    found = IndicText.EAST
+                else if found <> IndicText.EAST and ((code >= 8528 and code < 12352) or code >= 65024)
+                    found = IndicText.SYMBOLS
+                else if found = IndicText.LATIN and not ((code >= 8208 and code <= 8231) or code = 8364 or code = 8482)
+                    ' Dashes, quotes, bullets, the euro and the trademark sign are in Roku's font
+                    found = IndicText.INDIC
+                end if
+                i += 3
+            else
+                if found <> IndicText.EAST
+                    found = IndicText.SYMBOLS
+                end if
+                i += 4
+            end if
+        end while
+        if hasIndic and found <> IndicText.SYMBOLS
+            return IndicText.INDIC
+        end if
+        return found
+    end function
+
+    function Decode(text as string) as object
+        bytes = CreateObject("roByteArray")
+        bytes.FromAsciiString(text)
+        codes = []
+        count = bytes.Count()
+        i = 0
+        while i < count
+            b = bytes[i]
+            if b < 128
+                codes.Push(b)
+                i += 1
+            else if b < 224 and i + 1 < count
+                codes.Push((b - 192) * 64 + bytes[i + 1] - 128)
+                i += 2
+            else if b < 240 and i + 2 < count
+                codes.Push((b - 224) * 4096 + (bytes[i + 1] - 128) * 64 + bytes[i + 2] - 128)
+                i += 3
+            else if i + 3 < count
+                codes.Push((b - 240) * 262144 + (bytes[i + 1] - 128) * 4096 + (bytes[i + 2] - 128) * 64 + bytes[i + 3] - 128)
+                i += 4
+            else
+                exit while
+            end if
+        end while
+        return codes
+    end function
+
+    function Append(bytes as object, code as integer) as void
+        if code < 128
+            bytes.Push(code)
+        else if code < 2048
+            bytes.Push(192 + code \ 64)
+            bytes.Push(128 + code mod 64)
+        else if code < 65536
+            bytes.Push(224 + code \ 4096)
+            bytes.Push(128 + (code \ 64) mod 64)
+            bytes.Push(128 + code mod 64)
+        else
+            bytes.Push(240 + code \ 262144)
+            bytes.Push(128 + (code \ 4096) mod 64)
+            bytes.Push(128 + (code \ 64) mod 64)
+            bytes.Push(128 + code mod 64)
+        end if
+    end function
+
+    function GetScript(block as integer) as dynamic
+        if m.indicScripts = invalid
+            m.indicScripts = {}
+        end if
+        key = block.ToStr()
+        if not m.indicScripts.DoesExist(key)
+            m.indicScripts[key] = GetIndicScript(block)
+        end if
+        return m.indicScripts[key]
+    end function
+
+    function Shape(text as string) as string
+        codes = IndicText.Decode(text)
+        count = codes.Count()
+        out = CreateObject("roByteArray")
+        i = 0
+        while i < count
+            code = codes[i]
+            script = invalid
+            if code >= 2304 and code < 3456
+                script = IndicText.GetScript((code \ 128) * 128)
+            end if
+
+            if script = invalid
+                if code >= 65536
+                    ' Emojis and fancy letters have their own ranges in our fonts. Skin tones are left out.
+                    if code >= 126976 and code < 129792 and not (code >= 127995 and code <= 127999)
+                        IndicText.Append(out, code - 126976 + 13312)
+                    else if code >= 119808 and code < 120832
+                        IndicText.Append(out, code - 119808 + 16384)
+                    end if
+                else if not (code >= 8203 and code <= 8207) and not (code >= 8232 and code <= 8238) and code <> 8419 and code <> 65279 and not (code >= 65024 and code <= 65039)
+                    ' Joiners, direction marks and emoji style marks are invisible
+                    IndicText.Append(out, code)
+                end if
+                i += 1
+            else if script.cores[code.ToStr()] = invalid
+                IndicText.Append(out, script.alias + code - script.block)
+                i += 1
+            else
+                i = IndicText.ShapeSyllable(codes, i, script, out)
+            end if
+        end while
+        return out.ToAsciiString()
+    end function
+
+    ' Converts the syllable that starts at codes[i], and returns the index after it.
+    function ShapeSyllable(codes as object, i as integer, script as object, out as object) as integer
+        count = codes.Count()
+        halant = script.H
+        isHalf = script.join > 0
+
+        ' Consonants joined by halants, with a nukta folded into its consonant.
+        consonants = []
+        endsWithHalant = false
+        while i < count
+            code = codes[i]
+            i += 1
+            if isHalf and i < count
+                if codes[i] = script.block + 60
+                    folded = IndicText.FoldNukta(code)
+                    if folded > 0
+                        code = folded
+                        i += 1
+                    end if
+                end if
+            end if
+            consonants.Push(code)
+            if i >= count
+                exit while
+            end if
+            if codes[i] <> halant
+                exit while
+            end if
+
+            nextIndex = i + 1
+            joiner = 0
+            if nextIndex < count
+                if codes[nextIndex] = 8204 or codes[nextIndex] = 8205
+                    joiner = codes[nextIndex]
+                    nextIndex += 1
+                end if
+            end if
+
+            ' Malayalam chillu letters, in the older spelling that ends with a joiner.
+            if joiner = 8205 and halant = 3405
+                letter = IndicText.Chillu(code)
+                if letter > 0
+                    consonants.Pop()
+                    IndicText.AppendConsonants(consonants, script, out)
+                    IndicText.Append(out, script.alias + letter - script.block)
+                    return nextIndex
+                end if
+            end if
+
+            hasNext = false
+            if nextIndex < count and joiner <> 8204
+                hasNext = script.cores[codes[nextIndex].ToStr()] <> invalid
+            end if
+            i = nextIndex
+            if not hasNext
+                endsWithHalant = true
+                exit while
+            end if
+        end while
+
+        ' Vowel signs and nasal marks.
+        tail = []
+        if endsWithHalant
+            tail.Push(halant)
+        else
+            while i < count
+                if not IndicText.IsSign(codes[i] - script.block, script.block)
+                    exit while
+                end if
+                tail.Push(codes[i])
+                i += 1
+            end while
+        end if
+
+        ' The Tamil "shri" letter
+        if script.shri > 0 and consonants.Count() = 2 and tail.Count() > 0
+            if consonants[1] = 2992 and tail[0] = 3008 and (consonants[0] = 3000 or consonants[0] = 2998)
+                IndicText.Append(out, script.shri)
+                return i
+            end if
+        end if
+
+        reph = false
+        if script.ra > 0 and consonants.Count() > 1
+            if consonants[0] = script.ra
+                reph = true
+                consonants.Shift()
+            end if
+        end if
+
+        ' Telugu and Kannada: the first consonant takes the vowel sign, and the others follow in a smaller form.
+        parts = IndicText.SplitCores(consonants, script.cores)
+        subs = []
+        if script.below > 0
+            lastPart = parts.Shift()
+            size = lastPart.Tokenize("_").Count()
+            rest = []
+            for c = size to consonants.Count() - 1
+                rest.Push(consonants[c])
+            end for
+            if rest.Count() > 0
+                subs = IndicText.SplitCores(rest, script.subs)
+            end if
+            parts = []
+        else
+            lastPart = parts.Pop()
+        end if
+
+        ' The longest known group of signs is looked up, and any others are added after it.
+        used = tail.Count()
+        entry = invalid
+        key = ""
+        while entry = invalid
+            key = ""
+            for t = 0 to used - 1
+                if t > 0
+                    key += "_"
+                end if
+                key += tail[t].ToStr()
+            end for
+            entry = script.tails[key]
+            if entry = invalid
+                used -= 1
+            end if
+        end while
+
+        before = entry[0]
+        column = entry[1]
+        after = entry[2]
+        if reph
+            after = entry[3]
+        end if
+
+        ' A sign that goes first is placed after the last consonant that shows its halant.
+        start = 0
+        for p = 0 to parts.Count() - 1
+            if not isHalf or script.open[parts[p]] <> invalid
+                start = p + 1
+            end if
+        end for
+        if start < parts.Count()
+            before = entry[4]
+            column = entry[5]
+        end if
+
+        for p = 0 to parts.Count() - 1
+            if p = start and before > 0
+                IndicText.Append(out, before)
+            end if
+            IndicText.AppendJoined(parts[p], script, out)
+        end for
+        if start = parts.Count() and before > 0
+            IndicText.Append(out, before)
+        end if
+
+        grid = script.grid
+        markAfter = 0
+        core = script.cores[lastPart]
+        whole = invalid
+        if used > 0 and not reph
+            whole = script.whole[`${core}|${key}`]
+        end if
+        if whole <> invalid
+            IndicText.Append(out, whole)
+            return IndicText.AppendRest(tail, used, script, out, i)
+        end if
+        if reph and script.below = 0 and after = entry[2]
+            if core < script.singles
+                grid = script.reph
+            else
+                markAfter = script.rephMark
+            end if
+        end if
+        IndicText.Append(out, grid + core * script.nt + column)
+        if markAfter > 0
+            IndicText.Append(out, markAfter)
+        end if
+        for each part in subs
+            if script.subGrid > 0
+                IndicText.Append(out, script.subGrid + (core * script.nt + column) * script.subs.Count() + script.subs[part])
+            else
+                IndicText.Append(out, script.below + script.subs[part])
+            end if
+        end for
+        if after > 0
+            IndicText.Append(out, after)
+        end if
+        if reph and script.below > 0
+            IndicText.Append(out, script.rephMark)
+        end if
+        return IndicText.AppendRest(tail, used, script, out, i)
+    end function
+
+    ' Adds the signs that were not part of a known group, and returns the index after the syllable.
+    function AppendRest(tail as object, used as integer, script as object, out as object, index as integer) as integer
+        for t = used to tail.Count() - 1
+            IndicText.Append(out, script.alias + tail[t] - script.block)
+        end for
+        return index
+    end function
+
+    ' Splits consonants into the longest joined shapes the font has.
+    function SplitCores(consonants as object, cores as object) as object
+        parts = []
+        i = 0
+        while i < consonants.Count()
+            best = consonants[i].ToStr()
+            size = 1
+            key = best
+            for k = 1 to 2
+                if i + k < consonants.Count()
+                    key += "_" + consonants[i + k].ToStr()
+                    if cores[key] <> invalid
+                        best = key
+                        size = k + 1
+                    end if
+                end if
+            end for
+            parts.Push(best)
+            i += size
+        end while
+        return parts
+    end function
+
+    function AppendJoined(part as string, script as object, out as object) as void
+        if script.join > 0
+            IndicText.Append(out, script.join + script.cores[part])
+        else
+            ' Column 1 is the consonant with a visible halant.
+            IndicText.Append(out, script.grid + script.cores[part] * script.nt + 1)
+        end if
+    end function
+
+    function AppendConsonants(consonants as object, script as object, out as object) as void
+        for each part in IndicText.SplitCores(consonants, script.cores)
+            IndicText.AppendJoined(part, script, out)
+        end for
+    end function
+
+    ' Offsets inside a script's block: nasal marks, vowel signs, and the au length mark.
+    function IsSign(offset as integer, block as integer) as boolean
+        if block = 2560 and (offset = 112 or offset = 113)
+            return true
+        end if
+        return (offset >= 1 and offset <= 3) or (offset >= 62 and offset <= 76) or (offset >= 85 and offset <= 87)
+    end function
+
+    function FoldNukta(code as integer) as integer
+        folds = { "2325": 2392, "2326": 2393, "2327": 2394, "2332": 2395, "2337": 2396, "2338": 2397, "2347": 2398, "2351": 2399, "2465": 2524, "2466": 2525, "2479": 2527, "2582": 2649, "2583": 2650, "2588": 2651, "2603": 2654, "2610": 2611, "2616": 2614 }
+        folded = folds[code.ToStr()]
+        return folded = invalid ? 0 : folded
+    end function
+
+    function Chillu(code as integer) as integer
+        chillus = { "3363": 3450, "3368": 3451, "3376": 3452, "3378": 3453, "3379": 3454, "3349": 3455 }
+        letter = chillus[code.ToStr()]
+        return letter = invalid ? 0 : letter
+    end function
+
+end namespace

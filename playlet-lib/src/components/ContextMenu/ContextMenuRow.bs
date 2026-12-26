@@ -1,0 +1,44 @@
+import "pkg:/source/utils/IndicText.bs"
+
+function OnContentSet() as void
+    content = m.top.itemContent
+    if content = invalid
+        return
+    end if
+
+    kind = IndicText.FontKindOf(content.title)
+    m.usesOwnFont = kind <> IndicText.LATIN
+    if m.usesOwnFont
+        m.top.font = IndicText.GetFont(kind, 20, false)
+        m.top.text = IndicText.Shape(content.title)
+        return
+    end if
+    m.top.text = content.title
+end function
+
+function OnItemHasFocus()
+    hasFocus = m.top.itemHasFocus
+    if hasFocus
+        SetRowFont("font:SmallestBoldSystemFont")
+        m.top.color = "#262626ff"
+    else
+        SetRowFont("font:SmallestSystemFont")
+        m.top.color = "#EBEBEBFF"
+    end if
+end function
+
+function OnFocusPercent()
+    if m.top.focusPercent > 0.5
+        SetRowFont("font:SmallestBoldSystemFont")
+        m.top.color = "#262626FF"
+    else
+        SetRowFont("font:SmallestSystemFont")
+        m.top.color = "#EBEBEBFF"
+    end if
+end function
+
+function SetRowFont(font as string)
+    if m.usesOwnFont <> true
+        m.top.font = font
+    end if
+end function

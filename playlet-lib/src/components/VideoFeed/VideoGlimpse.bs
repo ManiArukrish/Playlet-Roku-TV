@@ -1,0 +1,179 @@
+import "pkg:/components/JobSystem/Jobs.bs"
+import "pkg:/components/JobSystem/JobSystem.bs"
+import "pkg:/source/utils/Logging.bs"
+import "pkg:/source/utils/StringUtils.bs"
+import "pkg:/source/utils/Types.bs"
+
+' A short preview without sound, inside the tile of the focused video. Part of VideoRowList.
+
+const GLIMPSE_DELAY_SECONDS = 1.5
+const GLIMPSE_LENGTH_SECONDS = 30
+
+' (Re)start the wait for the focused video. Moving on to another tile ends the running glimpse.
+function ScheduleGlimpse() as void
+    StopGlimpse()
+    if not m.top.showGlimpse or not m.top.visible or not m.top.isInFocusChain()
+        return
+    end if
+
+    if m.glimpseTimer = invalid
+        m.glimpseTimer = CreateObject("roSGNode", "Timer")
+        m.glimpseTimer.observeFieldScoped("fire", FuncName(OnGlimpseTimer))
+    end if
+    m.glimpseTimer.duration = GLIMPSE_DELAY_SECONDS
+    m.glimpseTimer.control = "start"
+end function
+
+' One timer: first the wait, then the length of the glimpse.
+function OnGlimpseTimer() as void
+    if m.glimpseVideo <> invalid
+        StopGlimpse()
+        return
+    end if
+    StartGlimpse()
+end function
+
+function StartGlimpse() as void
+    if m.preferences["playback.video_glimpse"] <> true or not m.top.visible or not m.top.isInFocusChain()
+        return
+    end if
+    ' The TV plays one video at a time: the one in the corner goes on.
+    if m.videoQueue.player <> invalid
+        return
+    end if
+    if m.preferences["backend.selected"] = "invidious" and StringUtils.IsNullOrEmpty(m.preferences["invidious.instance"])
+        return
+    end if
+    rowItem = FocusedGlimpseItem()
+    if rowItem = invalid
+        return
+    end if
+
+    content = CreateObject("roSGNode", "ContentNode")
+    content.addFields({ videoId: rowItem.videoId })
+
+    video = CreateObject("roSGNode", "Video")
+    video.enableUI = false
+    video.enableTrickPlay = false
+    video.mute = true
+    video.visible = false
+    video.content = content
+
+    m.glimpseItem = rowItem
+    m.glimpseVideo = video
+    m.videoQueue.glimpsePlayer = video
+    m.videoQueue.observeFieldScoped("player", FuncName(OnPlayerOpenedDuringGlimpse))
+    ' the tile puts the video inside itself
+    rowItem.glimpse = video
+
+    input = {
+        content: content
+        invidious: m.invidious
+        innertube: m.videoQueue.innertube
+        preferences: m.preferences
+        loungeService: m.videoQueue.loungeService
+        playletServerPort: m.webServer.port
+        profilesService: m.profilesService
+        isGlimpse: true
+    }
+    LogInfo("Glimpse:", rowItem.videoId)
+    m.glimpseJob = JobSystem.CreateCallback(OnGlimpseContentReady)
+    JobSystem.QueueJob(m.jobQueue, Jobs.VideoContentJob, input, m.glimpseJob)
+end function
+
+function FocusedGlimpseItem() as object
+    index = m.top.rowItemFocused
+    content = m.top.content
+    if content = invalid or not IsArray(index) or index.Count() <> 2
+        return invalid
+    end if
+    row = content.getChild(index[0])
+    if row = invalid
+        return invalid
+    end if
+    rowItem = row.getChild(index[1])
+    if rowItem = invalid or rowItem.subtype() <> "VideoContentNode"
+        return invalid
+    end if
+    if StringUtils.IsNullOrEmpty(rowItem.videoId) or rowItem.liveNow or rowItem.isUpcoming
+        return invalid
+    end if
+    return rowItem
+end function
+
+function OnGlimpseContentReady(event as object) as void
+    JobSystem.UnobserveCallback(event.getRoSGNode())
+    info = event.getInfo()
+    if info.cancel = true or m.glimpseVideo = invalid
+        return
+    end if
+    m.glimpseJob = invalid
+    if not info.success
+        LogInfo("No glimpse:", info.error)
+        StopGlimpse()
+        return
+    end if
+
+    m.glimpseVideo.observeFieldScoped("state", FuncName(OnGlimpseState))
+    m.glimpseVideo.control = "play"
+    m.glimpseTimer.duration = GLIMPSE_LENGTH_SECONDS
+    m.glimpseTimer.control = "start"
+end function
+
+function OnGlimpseState(event as object) as void
+    video = event.getRoSGNode()
+    state = event.getData()
+    if state = "stopping"
+        return
+    end if
+
+    isCurrent = m.glimpseVideo <> invalid and m.glimpseVideo.isSameNode(video)
+    if isCurrent and state = "playing"
+        ' until now the tile showed its picture
+        video.visible = true
+    else if isCurrent and (state = "error" or state = "finished" or state = "stopped")
+        StopGlimpse()
+    end if
+    if not isCurrent and state <> "playing" and state <> "buffering"
+        RemoveGlimpseVideo(video)
+    end if
+end function
+
+function OnPlayerOpenedDuringGlimpse() as void
+    if m.videoQueue.player <> invalid
+        StopGlimpse()
+    end if
+end function
+
+function StopGlimpse() as void
+    if m.glimpseTimer <> invalid
+        m.glimpseTimer.control = "stop"
+    end if
+    if m.glimpseJob <> invalid
+        m.glimpseJob.cancel = true
+        m.glimpseJob = invalid
+    end if
+    video = m.glimpseVideo
+    if video = invalid
+        return
+    end if
+
+    m.glimpseVideo = invalid
+    m.glimpseItem.glimpse = invalid
+    m.glimpseItem = invalid
+    m.videoQueue.unobserveFieldScoped("player")
+    video.visible = false
+    video.control = "stop"
+    ' It leaves the tile once the TV has let go of it (OnGlimpseState).
+    if video.state <> "stopping"
+        RemoveGlimpseVideo(video)
+    end if
+end function
+
+function RemoveGlimpseVideo(video as object) as void
+    video.unobserveFieldScoped("state")
+    parent = video.getParent()
+    if parent <> invalid
+        parent.removeChild(video)
+    end if
+end function

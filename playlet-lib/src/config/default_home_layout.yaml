@@ -1,0 +1,209 @@
+- title: Recommended videos
+  id: recommended_videos
+  feedSources:
+    - id: home_recommended
+      title: Recommended videos
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: recommended
+
+- title: New to you
+  id: new_to_you
+  feedSources:
+    - id: home_new_to_you
+      title: New to you
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: new_to_you
+
+- title: Soundtracks
+  id: soundtracks
+  feedSources:
+    - id: home_soundtracks
+      title: Soundtracks
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: soundtracks
+
+- title: Consumer electronics and more
+  id: consumer_electronics
+  feedSources:
+    - id: home_consumer_electronics
+      title: Consumer electronics and more
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: consumer_electronics
+
+- title: Nature documentaries and more
+  id: nature_documentaries
+  feedSources:
+    - id: home_nature_documentaries
+      title: Nature documentaries and more
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: nature_documentaries
+
+- title: My top channels
+  id: top_channels
+  feedSources:
+    - id: home_top_channels
+      title: My top channels
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: top_channels
+
+- title: Recommended music videos
+  id: music_videos
+  feedSources:
+    - id: home_music_videos
+      title: Recommended music videos
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: music_videos
+
+- title: Gaming
+  id: gaming
+  feedSources:
+    - id: home_gaming
+      title: Gaming
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: gaming
+
+- title: Wildlife and more
+  id: wildlife
+  feedSources:
+    - id: home_wildlife
+      title: Wildlife and more
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: wildlife
+
+- title: Superhero movies and more
+  id: superhero_movies
+  feedSources:
+    - id: home_superhero_movies
+      title: Superhero movies and more
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: superhero_movies
+
+- title: Classical music
+  id: classical_music
+  feedSources:
+    - id: home_classical_music
+      title: Classical music
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: classical_music
+
+- title: Nature and more
+  id: nature
+  feedSources:
+    - id: home_nature
+      title: Nature and more
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: nature
+
+- title: Indie music
+  id: indie_music
+  feedSources:
+    - id: home_indie_music
+      title: Indie music
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: indie_music
+
+- title: New age music
+  id: new_age_music
+  feedSources:
+    - id: home_new_age_music
+      title: New age music
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: new_age_music
+
+- title: Action games
+  id: action_games
+  feedSources:
+    - id: home_action_games
+      title: Action games
+      apiType: Invidious
+      endpoint: home_row
+      queryParams:
+        id: action_games
+
+- title: Subscriptions
+  id: subscriptions
+  feedSources:
+    - id: inv_auth_feed
+      title: Subscriptions
+      apiType: Invidious
+      endpoint: auth_feed
+
+- title: Recommended
+  id: recommended
+  feedSources:
+    - id: inv_auth_recommended
+      title: Recommended
+      apiType: Invidious
+      endpoint: auth_recommended
+
+- title: Trending - Live
+  id: trending_livestreams
+  feedSources:
+    - id: inv_trending_livestreams
+      title: Trending - Live
+      apiType: Invidious
+      endpoint: trending
+      queryParams:
+        type: Livestreams
+
+- title: Trending - Gaming
+  id: trending_gaming
+  feedSources:
+    - id: inv_trending_gaming
+      title: Trending - Gaming
+      apiType: Invidious
+      endpoint: trending
+      queryParams:
+        type: Gaming
+
+- title: Popular
+  id: popular
+  feedSources:
+    - id: inv_popular
+      title: Popular
+      apiType: Invidious
+      endpoint: popular
+
+- title: Playlists
+  id: playlists
+  feedSources:
+    - id: inv_auth_playlists
+      title: Playlists
+      apiType: Invidious
+      endpoint: auth_playlists
+
+- title: Watch history
+  id: watch_history
+  feedSources:
+    - id: inv_auth_history
+      title: Watch history
+      apiType: Invidious
+      endpoint: watch_history

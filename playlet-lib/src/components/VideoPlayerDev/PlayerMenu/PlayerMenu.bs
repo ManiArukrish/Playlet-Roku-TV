@@ -1,0 +1,62 @@
+import "pkg:/source/utils/IndicText.bs"
+import "pkg:/source/utils/MathUtils.bs"
+import "pkg:/source/utils/Types.bs"
+
+const MENU_VISIBLE_ROWS = 8
+const MENU_ROW_HEIGHT = 52
+const MENU_ROW_WIDTH = 396
+
+function Init()
+    m.background = m.top.findNode("menuBackground")
+    m.rowsGroup = m.top.findNode("menuRows")
+    m.rows = []
+    for i = 0 to MENU_VISIBLE_ROWS - 1
+        row = m.rowsGroup.createChild("Group")
+        row.translation = [0, i * MENU_ROW_HEIGHT]
+
+        highlight = row.createChild("Poster")
+        highlight.uri = "pkg:/images/pill-white.$$RES$$.9.png"
+        highlight.width = MENU_ROW_WIDTH
+        highlight.height = MENU_ROW_HEIGHT - 4
+
+        dot = row.createChild("Poster")
+        dot.uri = "pkg:/images/icons/player/white-circle.png"
+        dot.blendColor = "#FF1C30FF"
+        dot.width = 12
+        dot.height = 12
+        dot.translation = [16, 18]
+
+        label = row.createChild("Label")
+        label.translation = [42, 0]
+        label.width = MENU_ROW_WIDTH - 58
+        label.height = MENU_ROW_HEIGHT - 4
+        label.vertAlign = "center"
+        label.font = "font:SmallSystemFont"
+
+        m.rows.Push({ node: row, highlight: highlight, dot: dot, label: label })
+    end for
+
+    m.top.ObserveField("items", FuncName(Render))
+    m.top.ObserveField("focusedIndex", FuncName(Render))
+end function
+
+function Render() as void
+    items = ValidArray(m.top.items)
+    focusedIndex = m.top.focusedIndex
+    ' scroll so the focused choice stays on screen.
+    first = MathUtils.Clamp(focusedIndex - MENU_VISIBLE_ROWS \ 2, 0, MathUtils.Max(items.Count() - MENU_VISIBLE_ROWS, 0))
+
+    for i = 0 to MENU_VISIBLE_ROWS - 1
+        row = m.rows[i]
+        index = first + i
+        row.node.visible = index < items.Count()
+        if row.node.visible
+            focused = index = focusedIndex
+            row.highlight.visible = focused
+            row.dot.visible = ValidBool(items[index].checked)
+            row.label.color = focused ? "#161616FF" : "#EBEBEBFF"
+            IndicText.SetLabel(row.label, items[index].label, 22)
+        end if
+    end for
+    m.background.height = 84 + MathUtils.Min(items.Count(), MENU_VISIBLE_ROWS) * MENU_ROW_HEIGHT
+end function

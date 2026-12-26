@@ -1,0 +1,61 @@
+import "pkg:/source/utils/CodecCapabilities.bs"
+import "pkg:/source/utils/StringUtils.bs"
+import "pkg:/source/utils/Types.bs"
+
+' Picks and names the video qualities a video can play in on this device.
+namespace VideoQuality
+
+    ' The playable heights, sharpest first. The player only plays mp4 streams: H.264, and AV1 when the
+    ' device decodes it (see DashManifest.HasPlayableVideoGroup).
+    function PlayableHeights(formats as dynamic, canDecodeAv1 as boolean) as object
+        heights = []
+        seen = {}
+        for each fmt in ValidArray(formats)
+            mimeType = ValidString(fmt.type)
+            isPlayable = mimeType.StartsWith("video/mp4") and (mimeType.InStr("avc1") <> -1 or (canDecodeAv1 and mimeType.InStr("av01") <> -1))
+            height = Val(ValidString(fmt.qualityLabel), 10)
+            if isPlayable and height > 0 and not seen.DoesExist(height.ToStr())
+                seen[height.ToStr()] = true
+                heights.Push(height)
+            end if
+        end for
+        heights.Sort("r")
+        return heights
+    end function
+
+    ' On Wi-Fi (or a network cable) the sharpest quality, otherwise "auto".
+    function DefaultFor(metadata as object) as string
+        connection = CreateObject("roDeviceInfo").GetConnectionType()
+        if connection <> "WiFiConnection" and connection <> "WiredConnection"
+            return "auto"
+        end if
+        if ValidBool(metadata.liveNow)
+            return "auto"
+        end if
+        heights = VideoQuality.PlayableHeights(metadata.adaptiveFormats, CodecCapabilities.CanDecodeAv1())
+        if heights.Count() = 0
+            return "auto"
+        end if
+        return `${heights[0]}p`
+    end function
+
+    function LabelFor(height as integer) as string
+        if height = 2160
+            return "2160p (4K)"
+        else if height >= 720
+            return `${height}p (HD)`
+        end if
+        return `${height}p`
+    end function
+
+    ' The quality a stream url asks for, or "auto".
+    function FromUrl(url as dynamic) as string
+        marker = "quality="
+        parts = ValidString(url).Split(marker)
+        if parts.Count() < 2
+            return "auto"
+        end if
+        return parts[1].Split("&")[0]
+    end function
+
+end namespace
