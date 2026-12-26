@@ -10,6 +10,8 @@ This is a **changed copy of [Playlet](https://github.com/iBicha/playlet)** by iB
 
 ## Install it on your Roku TV
 
+**New to this? Follow the [step-by-step guide](INSTALL-GUIDE.md).** It covers every step, how to use the app, and what to do if something goes wrong. The short version is below.
+
 You need a Roku TV or Roku stick, and a computer on the same Wi-Fi.
 
 **1. Turn on developer mode on the TV**
